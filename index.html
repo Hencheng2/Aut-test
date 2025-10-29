@@ -450,4 +450,49 @@
             }
             
             if (player.state === 'started') {
-                player.restart(); // 
+                player.restart(); // Restart if already playing
+            } else {
+                player.start();
+            }
+
+            playButton.textContent = '▶️ Playing...';
+            stopButton.classList.remove('disabled-overlay');
+            stopButton.disabled = false;
+            hideMessage();
+        });
+
+        stopButton.addEventListener('click', () => {
+            if (player && player.state === 'started') {
+                player.stop();
+                playButton.textContent = '▶️ Play Processed Audio';
+                stopButton.classList.add('disabled-overlay');
+                stopButton.disabled = true;
+            }
+        });
+
+
+        // --- Control Event Handlers ---
+
+        pitchShiftSlider.addEventListener('input', (e) => {
+            const cents = parseInt(e.target.value, 10);
+            document.getElementById('pitchValue').textContent = cents;
+            pitchShift.pitch = cents / 1200; 
+        });
+
+        reverbWetSlider.addEventListener('input', (e) => {
+            const wet = parseFloat(e.target.value);
+            document.getElementById('reverbValue').textContent = wet.toFixed(2);
+            reverb.wet.value = wet;
+        });
+        
+        compressorRatioSlider.addEventListener('input', (e) => {
+            const ratio = parseInt(e.target.value, 10);
+            document.getElementById('ratioValue').textContent = `${ratio}:1`;
+            compressor.ratio.value = ratio;
+        });
+        
+    </script>
+
+</body>
+</html>
+
