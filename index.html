@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Morgan Jay Audio Autotune FX</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Tone.js for Web Audio Processing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    
+    <!-- Load Firebase (Required for the environment) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase Initialization (Mandatory Boilerplate)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        if (Object.keys(firebaseConfig).length > 0) {
+            window.firebaseApp = initializeApp(firebaseConfig);
+            window.db = getFirestore(window.firebaseApp);
+            window.auth = getAuth(window.firebaseApp);
+            setLogLevel('debug'); // Enable Firestore logging
+
+            async function authenticate() {
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(window.auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(window.auth);
+                    }
+                    console.log("Firebase Auth successful. User ID:", window.auth.currentUser?.uid || 'N/A');
+                } catch (error) {
+                    console.error("Firebase Auth failed:", error);
+                }
+            }
+            authenticate();
+        } else {
+            console.error("Firebase config not available. Running without database features.");
+        }
+    </script>
+    <style>
+        /* Custom styles for aesthetic appeal and responsiveness */
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1f2937 0%, #0f172a 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: white;
+            padding: 1rem;
+        }
+        .main-card {
+            max-width: 40rem;
+        }
+        .action-button {
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+        }
+        .action-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+        }
+        .disabled-overlay {
+            opacity: 0.5;
+            pointer-events: none;
+        }
+        .recording-pulse {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 20px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        /* Style for the range slider */
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #10b981; /* Emerald */
+            cursor: pointer;
+            margin-top: -8px; 
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+        }
+        input[type=range]::-moz-range-thumb {
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #10b981; /* Emerald */
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="main-card w-full bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl space-y-6">
+        <h1 class="text-3xl font-bold text-center text-emerald-400">🎙️ Autotune Audio Processor</h1>
+        <p class="text-sm text-center text-gray-400">Use this tool to apply the aggressive autotune effect to either an uploaded file or a fresh recording.</p>
+
+        <!-- Main Status -->
+        <div id="status" class="text-center text-base font-semibold h-6 text-indigo-300">
+            Select an option below.
+        </div>
+        
+        <!-- Upload or Record Selector -->
+        <div class="space-y-6">
+            <h2 class="text-xl font-semibold text-gray-200">1. Source Audio</h2>
+
+            <!-- Recording Section -->
+            <div id="recordSection" class="p-4 border border-indigo-700 rounded-lg bg-gray-700 space-y-3">
+                <label class="block text-base font-medium text-indigo-300">A) Record Your Voice</label>
+                <div class="flex space-x-3">
+                    <button id="recordButton" class="action-button flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-4 rounded-lg">
+                        🔴 Start Recording
+                    </button>
+                    <button id="stopRecordButton" class="action-button flex-1 bg-yellow-600 hover:bg-yellow-700 text-white font-bold py-3 px-4 rounded-lg disabled-overlay" disabled>
+                        Stop & Process
+                    </button>
+                </div>
+                <div id="recordingStatus" class="text-xs text-center text-gray-400 h-4"></div>
+            </div>
+
+            <div class="text-center text-gray-400 font-mono text-xs">- OR -</div>
+
+            <!-- File Upload Section -->
+            <div id="uploadSection" class="p-4 border border-indigo-700 rounded-lg bg-gray-700 space-y-3">
+                <label class="block text-base font-medium text-indigo-300">B) Upload Audio File</label>
+                <input type="file" id="audioFile" accept="audio/*" class="w-full text-sm text-gray-500
+                    file:mr-4 file:py-2 file:px-4
+                    file:rounded-full file:border-0
+                    file:text-sm file:font-semibold
+                    file:bg-indigo-50 file:text-indigo-700
+                    hover:file:bg-indigo-100 cursor-pointer
+                "/>
+                <div id="fileName" class="text-sm text-gray-400 font-mono italic h-4">No file selected.</div>
+            </div>
+        </div>
+
+        <!-- Playback Controls -->
+        <div class="flex space-x-4 pt-4 border-t border-gray-700">
+            <button id="playButton" class="action-button flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-lg disabled-overlay" disabled>
+                ▶️ Play Processed Audio
+            </button>
+            <button id="stopButton" class="action-button w-24 bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-4 rounded-lg disabled-overlay" disabled>
+                ⏹️ Stop
+            </button>
+        </div>
+
+        <!-- Message Box -->
+        <div id="messageBox" class="hidden p-4 rounded-lg text-sm" role="alert">
+            <p id="messageText"></p>
+        </div>
+
+        <!-- FX Controls -->
+        <div id="controls" class="space-y-6 pt-4 border-t border-gray-700">
+            <h2 class="text-lg font-semibold text-emerald-400">2. Effect Controls (The Morgan Jay Sound)</h2>
+            
+            <!-- Pitch Shift Control (Simulates Fixed Harmony) -->
+            <div class="space-y-2">
+                <label for="pitchShift" class="block text-sm font-medium text-gray-300 flex justify-between">
+                    <span>Pitch Shift (Cents):</span>
+                    <span id="pitchValue" class="text-emerald-400 font-mono">0</span>
+                </label>
+                <input type="range" id="pitchShift" min="-1200" max="1200" value="0" step="50" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                <p class="text-xs text-gray-500">Applies a fixed pitch shift to create the robotic harmonic sound. Try +700 cents (perfect fifth).</p>
+            </div>
+
+            <!-- Reverb Control -->
+            <div class="space-y-2">
+                <label for="reverbWet" class="block text-sm font-medium text-gray-300 flex justify-between">
+                    <span>Reverb Mix:</span>
+                    <span id="reverbValue" class="text-emerald-400 font-mono">0.30</span>
+                </label>
+                <input type="range" id="reverbWet" min="0" max="1" value="0.3" step="0.05" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                <p class="text-xs text-gray-500">Adds spaciousness and sustain (high decay for a large room feel).</p>
+            </div>
+
+            <!-- Compressor Ratio (Aggressiveness) -->
+            <div class="space-y-2">
+                <label for="compressorRatio" class="block text-sm font-medium text-gray-300 flex justify-between">
+                    <span>Compressor Ratio:</span>
+                    <span id="ratioValue" class="text-emerald-400 font-mono">10:1</span>
+                </label>
+                <input type="range" id="compressorRatio" min="1" max="20" value="10" step="1" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                <p class="text-xs text-gray-500">Higher ratio creates a "thicker" and louder vocal presence.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM Elements ---
+        const audioFile = document.getElementById('audioFile');
+        const fileNameDisplay = document.getElementById('fileName');
+        const playButton = document.getElementById('playButton');
+        const stopButton = document.getElementById('stopButton');
+        const statusDisplay = document.getElementById('status');
+        const messageBox = document.getElementById('messageBox');
+        const messageText = document.getElementById('messageText');
+        const recordButton = document.getElementById('recordButton');
+        const stopRecordButton = document.getElementById('stopRecordButton');
+        const recordingStatus = document.getElementById('recordingStatus');
+        const uploadSection = document.getElementById('uploadSection');
+        const recordSection = document.getElementById('recordSection');
+        
+        // --- FX Controls ---
+        const pitchShiftSlider = document.getElementById('pitchShift');
+        const reverbWetSlider = document.getElementById('reverbWet');
+        const compressorRatioSlider = document.getElementById('compressorRatio');
+
+        // --- Audio Variables ---
+        let player = null;
+        let compressor, reverb, pitchShift;
+        let isFileLoaded = false;
+        let recorder = null;
+        let recordingChunks = [];
+        let stream = null;
+
+        // --- Default FX Values ---
+        const PITCH_SHIFT_DEFAULT = 0;
+        const REVERB_DEFAULT = 0.3;
+        const RATIO_DEFAULT = 10;
+
+        // --- Utility Functions ---
+
+        function showMessage(text, isError = false) {
+            messageText.textContent = text;
+            messageBox.classList.remove('hidden');
+            if (isError) {
+                messageBox.classList.remove('bg-indigo-900', 'border-indigo-700', 'text-indigo-200');
+                messageBox.classList.add('bg-red-900', 'border-red-700', 'text-red-200');
+            } else {
+                messageBox.classList.remove('bg-red-900', 'border-red-700', 'text-red-200');
+                messageBox.classList.add('bg-indigo-900', 'border-indigo-700', 'text-indigo-200');
+            }
+        }
+
+        function hideMessage() {
+            messageBox.classList.add('hidden');
+        }
+
+        function enablePlayback(isLoaded) {
+            isFileLoaded = isLoaded;
+            if (isLoaded) {
+                playButton.classList.remove('disabled-overlay');
+                playButton.disabled = false;
+            } else {
+                playButton.classList.add('disabled-overlay');
+                playButton.disabled = true;
+                stopButton.classList.add('disabled-overlay');
+                stopButton.disabled = true;
+            }
+        }
+        
+        function cleanupPlayer() {
+            if (player) {
+                if (player.state === 'started') {
+                    player.stop();
+                }
+                player.dispose(); // Clean up previous player
+            }
+            player = null;
+        }
+
+        function loadAudioBuffer(audioBlob, name) {
+            cleanupPlayer();
+            const url = URL.createObjectURL(audioBlob);
+            
+            // Set status and buttons
+            statusDisplay.textContent = `Processing audio: ${name}...`;
+            enablePlayback(false); // Disable playback until loaded
+            hideMessage();
+
+            try {
+                player = new Tone.Player(url).connect(pitchShift);
+                
+                Tone.loaded().then(() => {
+                    statusDisplay.textContent = 'Audio loaded successfully! Adjust FX and Play.';
+                    enablePlayback(true);
+                    
+                    // Stop the player once the file finishes playing
+                    player.onstop = () => {
+                        playButton.textContent = '▶️ Play Processed Audio';
+                        stopButton.classList.add('disabled-overlay');
+                        stopButton.disabled = true;
+                    };
+                }).catch(err => {
+                    console.error("Tone.js loading error:", err);
+                    statusDisplay.textContent = 'Error loading audio.';
+                    showMessage(`Could not process audio buffer. Error: ${err.message}`, true);
+                });
+
+            } catch (error) {
+                console.error("Audio Loading Error:", error);
+                statusDisplay.textContent = 'Error loading audio.';
+                showMessage(`Could not process audio buffer. Error: ${error.message}`, true);
+                enablePlayback(false);
+            }
+        }
+
+        // --- FX Setup ---
+        function setupEffects() {
+            // 1. Compressor: Aggressive vocal compression
+            compressor = new Tone.Compressor({
+                threshold: -24, // Consistent low threshold for punchiness
+                ratio: RATIO_DEFAULT,
+                attack: 0.003,
+                release: 0.1
+            }).toDestination();
+
+            // 2. Reverb: Adds spaciousness
+            reverb = new Tone.Reverb({
+                decay: 2.5,
+                wet: REVERB_DEFAULT,
+                preDelay: 0.01
+            }).connect(compressor);
+
+            // 3. Pitch Shift: Mimics the Auto-Tune effect.
+            pitchShift = new Tone.PitchShift({
+                pitch: PITCH_SHIFT_DEFAULT / 1200, 
+                windowSize: 0.1, // Fast window for digital feel
+                delayTime: 0.001,
+                feedback: 0
+            }).connect(reverb);
+
+            // Apply initial control values
+            reverb.wet.value = REVERB_DEFAULT;
+            compressor.ratio.value = RATIO_DEFAULT;
+
+            // Set initial values on load for display
+            document.getElementById('pitchValue').textContent = PITCH_SHIFT_DEFAULT;
+            document.getElementById('reverbValue').textContent = REVERB_DEFAULT.toFixed(2);
+            document.getElementById('ratioValue').textContent = `${RATIO_DEFAULT}:1`;
+        }
+
+        // Initialize effects chain once the script runs
+        setupEffects();
+
+
+        // --- File Upload Logic ---
+
+        audioFile.addEventListener('change', (e) => {
+            if (e.target.files.length === 0) {
+                fileNameDisplay.textContent = 'No file selected.';
+                enablePlayback(false);
+                statusDisplay.textContent = 'Waiting for file upload.';
+                return;
+            }
+
+            // Disable recording when uploading a file
+            recordSection.classList.add('disabled-overlay');
+            recordButton.disabled = true;
+
+            const file = e.target.files[0];
+            fileNameDisplay.textContent = `File: ${file.name}`;
+            loadAudioBuffer(file, file.name);
+        });
+
+
+        // --- Recording Logic ---
+
+        recordButton.addEventListener('click', async () => {
+            // Start the audio context if it's suspended (required for first interaction)
+            if (Tone.context.state !== 'running') {
+                await Tone.context.resume();
+            }
+
+            try {
+                // Get microphone stream
+                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                recorder = new MediaRecorder(stream);
+                recordingChunks = [];
+                
+                recorder.ondataavailable = (e) => {
+                    recordingChunks.push(e.data);
+                };
+
+                recorder.onstop = () => {
+                    const recordedBlob = new Blob(recordingChunks, { 'type' : 'audio/webm' });
+                    // Load the recorded blob for processing
+                    loadAudioBuffer(recordedBlob, 'Recorded Audio');
+                    
+                    // Cleanup stream
+                    stream.getTracks().forEach(track => track.stop());
+                    stream = null;
+                };
+
+                // Start recording
+                recorder.start();
+                
+                // Update UI
+                recordButton.textContent = '🔴 Recording...';
+                recordButton.classList.add('recording-pulse', 'bg-red-700');
+                stopRecordButton.classList.remove('disabled-overlay');
+                stopRecordButton.disabled = false;
+                
+                uploadSection.classList.add('disabled-overlay');
+                audioFile.disabled = true;
+                fileNameDisplay.textContent = 'Recording in progress...';
+                
+                statusDisplay.textContent = 'Recording started. Click Stop & Process when finished.';
+                showMessage('Recording audio. Click "Stop & Process" to finish.', false);
+
+            } catch (error) {
+                console.error("Recording Error:", error);
+                statusDisplay.textContent = 'Error accessing microphone.';
+                showMessage(`Could not access microphone. Ensure permissions are granted. Error: ${error.message}`, true);
+                
+                // Reset state
+                recordButton.textContent = '🔴 Start Recording';
+                recordButton.classList.remove('recording-pulse', 'bg-red-700');
+                stopRecordButton.classList.add('disabled-overlay');
+                stopRecordButton.disabled = true;
+            }
+        });
+
+        stopRecordButton.addEventListener('click', () => {
+            if (recorder && recorder.state !== 'inactive') {
+                recorder.stop();
+            }
+
+            // Reset UI
+            recordButton.textContent = '🔴 Start Recording';
+            recordButton.classList.remove('recording-pulse', 'bg-red-700');
+            stopRecordButton.classList.add('disabled-overlay');
+            stopRecordButton.disabled = true;
+            
+            uploadSection.classList.remove('disabled-overlay');
+            audioFile.disabled = false;
+            fileNameDisplay.textContent = 'Recorded Audio ready for playback.';
+            
+            statusDisplay.textContent = 'Recording stopped. Processing audio...';
+            hideMessage();
+        });
+
+
+        // --- Playback Logic ---
+
+        playButton.addEventListener('click', async () => {
+            if (!isFileLoaded) {
+                showMessage('Please upload or record an audio file first.', true);
+                return;
+            }
+            
+            if (player.state === 'started') {
+                player.restart(); // 
